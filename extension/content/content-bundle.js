@@ -112,15 +112,13 @@ function parseIpv6Hextets(ip) {
     ...right.map((g) => parseInt(g, 16)),
   ];
   return full.length === 8 ? full : null;
-}
-function getIpFamily(rawIp) {
+}function getIpFamily(rawIp) {
   const ip = cleanIpInput(rawIp);
   if (!ip) return null;
   if (parseIpv4Octets(ip)) return 'ipv4';
   if (parseIpv6Hextets(ip)) return 'ipv6';
   return null;
-}
-function isLoopbackIp(rawIp) {
+}function isLoopbackIp(rawIp) {
   const ip = cleanIpInput(rawIp);
   const v4 = parseIpv4Octets(ip);
   if (v4) {
@@ -131,15 +129,13 @@ function isLoopbackIp(rawIp) {
     return v6.slice(0, 7).every((x) => x === 0) && v6[7] === 1;
   }
   return false;
-}
-function isFakeIp(rawIp) {
+}function isFakeIp(rawIp) {
   const ip = cleanIpInput(rawIp);
   const v4 = parseIpv4Octets(ip);
   if (!v4) return false;
   // RFC 2544 / Clash & Surge TUN Fake-IP default range: 198.18.0.0/15
   return v4[0] === 198 && (v4[1] === 18 || v4[1] === 19);
-}
-function isPrivateOrReservedIp(rawIp) {
+}function isPrivateOrReservedIp(rawIp) {
   const ip = cleanIpInput(rawIp);
   const v4 = parseIpv4Octets(ip);
   if (v4) {
@@ -175,13 +171,11 @@ function isPrivateOrReservedIp(rawIp) {
   }
 
   return false;
-}
-function isPublicIp(rawIp) {
+}function isPublicIp(rawIp) {
   const family = getIpFamily(rawIp);
   if (!family) return false;
   return !isPrivateOrReservedIp(rawIp);
-}
-function maskIp(rawIp) {
+}function maskIp(rawIp) {
   const ip = cleanIpInput(rawIp);
   if (!ip) return '--';
   const v4 = parseIpv4Octets(ip);
@@ -199,8 +193,7 @@ function maskIp(rawIp) {
     return `${v6[0].toString(16)}:${v6[1].toString(16)}:*:*`;
   }
   return ip;
-}
-function extractHostname(rawUrl) {
+}function extractHostname(rawUrl) {
   if (typeof rawUrl !== 'string' || !rawUrl.trim()) {
     return { protocol: '', hostname: '', isInspectableHttp: false };
   }
@@ -213,8 +206,7 @@ function extractHostname(rawUrl) {
   } catch {
     return { protocol: '', hostname: '', isInspectableHttp: false };
   }
-}
-function isLocalHostname(rawHostname) {
+}function isLocalHostname(rawHostname) {
   const host = cleanIpInput(typeof rawHostname === 'string' ? rawHostname.toLowerCase() : '');
   if (!host) return false;
   if (
@@ -232,8 +224,7 @@ function isLocalHostname(rawHostname) {
     return isPrivateOrReservedIp(host);
   }
   return false;
-}
-function isMainlandChinaDomain(rawHostname) {
+}function isMainlandChinaDomain(rawHostname) {
   const host = cleanIpInput(typeof rawHostname === 'string' ? rawHostname.toLowerCase().replace(/\.$/, '') : '');
   if (!host || getIpFamily(host)) return false;
 
@@ -253,8 +244,7 @@ function isMainlandChinaDomain(rawHostname) {
 }
 
 // --- Module: content/env-signals.js ---
-// Self-contained function safe for chrome.scripting.executeScript({ world: 'MAIN' })
-function inspectMainWorldAutomationGlobals(targetWin) {
+// Self-contained function safe for chrome.scripting.executeScript({ world: 'MAIN' })function inspectMainWorldAutomationGlobals(targetWin) {
   const w = targetWin || (typeof window !== 'undefined' ? window : null);
   if (!w || typeof w !== 'object') return [];
 
@@ -303,8 +293,7 @@ function inspectMainWorldAutomationGlobals(targetWin) {
   }
 
   return hits;
-}
-function detectPageChallenge(doc) {
+}function detectPageChallenge(doc) {
   if (!doc || typeof doc !== 'object') {
     return { challengeDetected: false, challengeType: null };
   }
@@ -355,8 +344,7 @@ function readWebglRendererFromDom(doc) {
   } catch {
     return '';
   }
-}
-function collectEnvironmentSignals({
+}function collectEnvironmentSignals({
   win = typeof window !== 'undefined' ? window : null,
   nav = typeof navigator !== 'undefined' ? navigator : null,
   doc = typeof document !== 'undefined' ? document : null,
@@ -419,8 +407,7 @@ function collectEnvironmentSignals({
     challengeDetected: challenge.challengeDetected,
     challengeType: challenge.challengeType,
   };
-}
-async function detectWebRtcPublicIps({
+}async function detectWebRtcPublicIps({
   RTCPeerConnectionCtor = typeof RTCPeerConnection !== 'undefined' ? RTCPeerConnection : null,
   timeoutMs = 1800,
 } = {}) {
@@ -718,8 +705,7 @@ const FLOATING_BADGE_CSS = `
 .action-link.primary {
   color: #38bdf8;
 }
-`;
-function buildBadgeViewModel(snapshot, settings = {}) {
+`;function buildBadgeViewModel(snapshot, settings = {}) {
   const showGlobal = settings?.showFloatingBadge !== false;
   const hostname = snapshot?.hostname || '';
   const hiddenSet = new Set(Array.isArray(settings?.hiddenDomains) ? settings.hiddenDomains : []);
@@ -783,8 +769,7 @@ function el(doc, tag, className = '', text = '') {
   if (className) node.className = className;
   if (text !== '') node.textContent = text;
   return node;
-}
-function mountFloatingBadge({
+}function mountFloatingBadge({
   doc = typeof document !== 'undefined' ? document : null,
   win = typeof window !== 'undefined' ? window : null,
   onAction = () => {},
