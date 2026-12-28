@@ -1,0 +1,5 @@
+﻿node_modules/
+.superpowers/
+.worktrees/
+worktrees/
+*.log
