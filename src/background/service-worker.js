@@ -4,6 +4,7 @@ import { inspectMainWorldAutomationGlobals } from '../content/env-signals.js';
 const coordinator = createInspectorCoordinator({
   fetchFn: fetch.bind(globalThis),
   storage: chrome.storage.local,
+  sessionStorage: chrome.storage.session || null,
   onBadgeUpdate(tabId, badge) {
     if (typeof tabId !== 'number' || tabId < 0) return;
     chrome.action.setBadgeText({ tabId, text: badge.text || '' }).catch(() => {});
@@ -87,6 +88,27 @@ async function readMainWorldGlobalsSafe(tabId) {
   }
 }
 
+async function pullTabSignalsIfPossible(tabId) {
+  if (typeof tabId !== 'number' || tabId < 0) return null;
+  try {
+    const [contentRes, mainGlobals] = await Promise.all([
+      chrome.tabs.sendMessage(tabId, { type: 'COLLECT_ENV_SIGNALS' }).catch(() => null),
+      readMainWorldGlobalsSafe(tabId),
+    ]);
+    if (!contentRes?.ok || !contentRes.envSignals) {
+      return mainGlobals.length > 0 ? { automationGlobals: mainGlobals } : null;
+    }
+    return {
+      ...contentRes.envSignals,
+      automationGlobals: [
+        ...new Set([...(contentRes.envSignals.automationGlobals || []), ...mainGlobals]),
+      ],
+    };
+  } catch {
+    return null;
+  }
+}
+
 chrome.runtime.onInstalled.addListener(async () => {
   await coordinator.init();
   try {
@@ -138,8 +160,18 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
       case 'GET_POPUP_STATE': {
         const tabId = message.tabId;
         const url = message.url || '';
-        const snapshot =
-          typeof tabId === 'number' ? await coordinator.getTabSnapshot(tabId, url) : null;
+        let snapshot = null;
+        if (typeof tabId === 'number') {
+          if (!coordinator.hasTabEnvSignals(tabId)) {
+            const pulled = await pullTabSignalsIfPossible(tabId);
+            if (pulled) {
+              snapshot = await coordinator.updateTabEnvSignals(tabId, url, pulled);
+            }
+          }
+          if (!snapshot) {
+            snapshot = await coordinator.getTabSnapshot(tabId, url);
+          }
+        }
         sendResponse({
           ok: true,
           snapshot,
@@ -155,7 +187,12 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
           sendResponse({ ok: false });
           return;
         }
-        const snapshot = await coordinator.inspectTab(tabId, url, { forceRefresh: true });
+        // Pull fresh environment & WebRTC signals when triggered from Popup
+        const pulled = sender?.tab ? null : await pullTabSignalsIfPossible(tabId);
+        const snapshot = await coordinator.inspectTab(tabId, url, {
+          forceRefresh: true,
+          envSignals: pulled,
+        });
         sendResponse({
           ok: true,
           snapshot,

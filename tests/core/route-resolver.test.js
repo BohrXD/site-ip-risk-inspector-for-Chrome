@@ -66,6 +66,33 @@ test('resolveSiteEgress prioritizes P0 same-origin /cdn-cgi/trace over split bas
   assert.equal(res.isProxyChannel, true);
 });
 
+test('resolveSiteEgress P0 same-origin trace recognizes native IPv6 direct without false split and sets isProxyChannel on whitelist proxy', () => {
+  // Native dual-stack direct user visiting Cloudflare IPv6 site
+  const nativeCfV6 = resolveSiteEgress({
+    hostname: 'cloudflare.com',
+    sameOriginTrace: { ip: '240e:3a1:120::88', countryCode: 'CN', colo: 'HKG' },
+    cnExit: { ip: '114.249.88.12', countryCode: 'CN' },
+    globalExit: { ip: '114.249.88.12', countryCode: 'CN' },
+    ipv6Exit: { ip: '240e:3a1:120::88', countryCode: 'CN' },
+    userOverride: 'auto',
+  });
+  assert.equal(nativeCfV6.mode, 'same_origin_trace');
+  assert.equal(nativeCfV6.isSplitEnvironment, false);
+  assert.equal(nativeCfV6.isProxyChannel, false);
+
+  // Whitelist proxy user: 1.1.1.1 went direct (cnExit === globalExit), but chatgpt.com went via JP proxy!
+  const whitelistCfProxy = resolveSiteEgress({
+    hostname: 'chatgpt.com',
+    sameOriginTrace: { ip: '45.32.18.99', countryCode: 'JP', colo: 'NRT' },
+    cnExit: { ip: '114.249.88.12', countryCode: 'CN' },
+    globalExit: { ip: '114.249.88.12', countryCode: 'CN' },
+    userOverride: 'auto',
+  });
+  assert.equal(whitelistCfProxy.mode, 'same_origin_trace');
+  assert.equal(whitelistCfProxy.isSplitEnvironment, true);
+  assert.equal(whitelistCfProxy.isProxyChannel, true);
+});
+
 test('resolveSiteEgress respects P1 manual userOverride for direct or proxy channel', () => {
   const forcedDirect = resolveSiteEgress({
     hostname: 'custom-site.org',

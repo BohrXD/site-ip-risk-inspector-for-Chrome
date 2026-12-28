@@ -83,6 +83,27 @@ test('detectWebRtcLeak avoids false-flagging native dual-stack direct broadband 
   assert.deepEqual(proxiedLeak.leakedIps, ['114.249.88.12', '240e:3a1::88']);
 });
 
+test('detectWebRtcLeak does not false-flag dual-stack VPN own IPv6 tunnel address as a leak', () => {
+  // Dual-stack WARP/VPN tunnel exposes both VPN IPv4 and VPN IPv6
+  const warpSafe = detectWebRtcLeak({
+    selectedIp: '104.28.14.92',
+    isProxyLike: true,
+    webrtcPublicIps: ['104.28.14.92', '2606:4700:4700::99'],
+    sameChannelIps: ['104.28.14.92', '2606:4700:4700::99'],
+  });
+  assert.deepEqual(warpSafe, { leaked: false, leakedIps: [] });
+
+  // If domestic native IPv6 ALSO leaks alongside VPN IPv4/IPv6, only domestic IPv6 is flagged
+  const partialV6Leak = detectWebRtcLeak({
+    selectedIp: '104.28.14.92',
+    isProxyLike: true,
+    webrtcPublicIps: ['104.28.14.92', '2606:4700:4700::99', '240e:3a1::88'],
+    sameChannelIps: ['104.28.14.92', '2606:4700:4700::99'],
+  });
+  assert.equal(partialV6Leak.leaked, true);
+  assert.deepEqual(partialV6Leak.leakedIps, ['240e:3a1::88']);
+});
+
 test('evaluateSiteRisk yields low scores across all 3 dimensions for clean residential browsing', () => {
   const result = evaluateSiteRisk({
     intel: {

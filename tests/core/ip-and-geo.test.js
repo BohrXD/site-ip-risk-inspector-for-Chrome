@@ -78,6 +78,11 @@ test('maskIp masks second half of IPv4 and tail of IPv6 for privacy mode', () =>
   assert.equal(maskIp(''), '--');
 });
 
+test('maskIp masks compressed IPv6 and IPv4-mapped IPv6 without leaking tail or embedded IPv4', () => {
+  assert.equal(maskIp('240e::1234'), '240e:0:*:*');
+  assert.equal(maskIp('::ffff:104.28.14.92'), '104.28.*.*');
+});
+
 test('extractHostname and isLocalHostname handle HTTP(S), browser internal URLs, and LAN hosts', () => {
   assert.deepEqual(extractHostname('https://Sub.Bilibili.com:8443/video/BV1xx'), {
     protocol: 'https:',

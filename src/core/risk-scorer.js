@@ -24,6 +24,7 @@ export function detectWebRtcLeak({
   isProxyLike = false,
   webrtcPublicIps = [],
   knownDirectIps = [],
+  sameChannelIps = [],
 } = {}) {
   if (!selectedIp || !isPublicIp(selectedIp) || !Array.isArray(webrtcPublicIps) || webrtcPublicIps.length === 0) {
     return { leaked: false, leakedIps: [] };
@@ -35,19 +36,26 @@ export function detectWebRtcLeak({
   }
 
   const selectedFamily = getIpFamily(selectedIp);
-  const directSet = new Set((knownDirectIps || []).filter(Boolean));
+  const allowedSameChannelSet = new Set(
+    [
+      ...(sameChannelIps || []),
+      ...(!isProxyLike ? knownDirectIps || [] : []),
+    ].filter(Boolean)
+  );
   const leakedIps = [];
 
   for (const candidate of cleanCandidates) {
     if (candidate === selectedIp) continue;
     const candidateFamily = getIpFamily(candidate);
 
+    // Dual-stack peer address belonging to the SAME active channel (e.g. native dual-stack direct OR dual-stack WARP/VPN tunnel)
+    if (candidateFamily !== selectedFamily && allowedSameChannelSet.has(candidate)) {
+      continue;
+    }
+
     if (isProxyLike) {
-      // Under proxy/VPN/datacenter mode, any different public IP exposed via STUN is a real leak
       leakedIps.push(candidate);
-    } else if (candidateFamily === selectedFamily && !directSet.has(candidate)) {
-      // On direct mode, different family (native IPv4 + IPv6 dual-stack) or known direct pool is normal;
-      // only an unexpected same-family mismatch counts as discrepancy
+    } else if (candidateFamily === selectedFamily && !allowedSameChannelSet.has(candidate)) {
       leakedIps.push(candidate);
     }
   }
@@ -96,6 +104,7 @@ export function evaluateSiteRisk({
   envSignals = null,
   requestMetrics = null,
   knownDirectIps = [],
+  sameChannelIps = [],
 } = {}) {
   const flags = intel?.flags || {};
   const env = envSignals || {};
@@ -126,6 +135,7 @@ export function evaluateSiteRisk({
     isProxyLike,
     webrtcPublicIps: env.webrtcPublicIps || [],
     knownDirectIps,
+    sameChannelIps,
   });
 
   // ---------------------------------------------------------------------------

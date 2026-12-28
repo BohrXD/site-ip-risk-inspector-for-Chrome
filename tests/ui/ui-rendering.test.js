@@ -345,6 +345,33 @@ test('mountFloatingBadge uses closed Shadow DOM, renders XSS-safely, hides on fu
   controller.destroy();
 });
 
+test('mountFloatingBadge clamps expanded card coordinates inside viewport so bottom/right action buttons stay reachable', () => {
+  const { doc, win, createdShadowRoots } = createTestDom();
+  const controller = mountFloatingBadge({ doc, win });
+
+  const snap = sampleSnapshot();
+  const nearCornerSettings = {
+    showFloatingBadge: true,
+    maskIpDisplay: false,
+    hiddenDomains: [],
+    badgePosition: { corner: 'custom', x: 1350, y: 850 },
+    domainOverrides: {},
+  };
+
+  controller.render(snap, nearCornerSettings);
+  const hostEl = doc.documentElement.children.find((c) => c.tagName !== 'BODY') || doc.body.children[0];
+  const shadowRoot = createdShadowRoots[0];
+  const pillBar = shadowRoot.findAll((n) => n.className === 'pill-bar')[0];
+
+  // Expand card (328px wide, ~280px tall) on 1440x900 viewport
+  pillBar.dispatchEvent({ type: 'click' });
+
+  assert.ok(parseInt(hostEl.style.left, 10) <= 1440 - 336, `left overflowed: ${hostEl.style.left}`);
+  assert.ok(parseInt(hostEl.style.top, 10) <= 900 - 280, `top overflowed: ${hostEl.style.top}`);
+
+  controller.destroy();
+});
+
 test('renderPopupDom renders 3D risk gauges, expandable evidence factors, XSS-safe ISP text, and override buttons', () => {
   const { doc } = createTestDom();
   const root = doc.createElement('DIV');

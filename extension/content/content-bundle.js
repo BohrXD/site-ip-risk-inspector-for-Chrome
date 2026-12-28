@@ -190,11 +190,13 @@ function maskIp(rawIp) {
   }
   const v6 = parseIpv6Hextets(ip);
   if (v6) {
-    const rawParts = ip.split(':').filter(Boolean);
-    if (rawParts.length >= 2) {
-      return `${rawParts[0]}:${rawParts[1]}:*:*`;
+    if (v6.slice(0, 7).every((x) => x === 0) && (v6[7] === 0 || v6[7] === 1)) {
+      return '*:*';
     }
-    return '*:*';
+    if (v6.slice(0, 5).every((x) => x === 0) && v6[5] === 0xffff) {
+      return `${v6[6] >> 8}.${v6[6] & 0xff}.*.*`;
+    }
+    return `${v6[0].toString(16)}:${v6[1].toString(16)}:*:*`;
   }
   return ip;
 }
@@ -822,8 +824,10 @@ function mountFloatingBadge({
 
     const pos = vm.position;
     if (typeof pos?.x === 'number' && typeof pos?.y === 'number' && win) {
-      const clampedX = Math.max(8, Math.min((win.innerWidth || 1200) - 80, pos.x));
-      const clampedY = Math.max(8, Math.min((win.innerHeight || 800) - 44, pos.y));
+      const rightPad = isExpanded ? 336 : 80;
+      const bottomPad = isExpanded ? 280 : 44;
+      const clampedX = Math.max(8, Math.min((win.innerWidth || 1200) - rightPad, pos.x));
+      const clampedY = Math.max(8, Math.min((win.innerHeight || 800) - bottomPad, pos.y));
       host.style.left = `${clampedX}px`;
       host.style.top = `${clampedY}px`;
       host.style.right = 'auto';
@@ -1089,7 +1093,9 @@ function startContentInspector() {
 
   function runInspection(forceRefresh = false) {
     const syncSignals = collectEnvironmentSignals({ win: window, nav: navigator, doc: document });
-    if (Array.isArray(cachedWebrtcIps)) {
+    if (forceRefresh) {
+      syncSignals.webrtcPublicIps = [];
+    } else if (Array.isArray(cachedWebrtcIps)) {
       syncSignals.webrtcPublicIps = cachedWebrtcIps;
     }
 
@@ -1111,11 +1117,11 @@ function startContentInspector() {
       sendSignals(syncSignals);
     }
 
-    // Run non-blocking WebRTC public candidate check and enrich score if public IPs are found
+    // Run non-blocking WebRTC public candidate check and enrich/clear score
     if (cachedWebrtcIps === null) {
       detectWebRtcPublicIps({ timeoutMs: 1800 }).then((ips) => {
         cachedWebrtcIps = ips;
-        if (ips.length > 0) {
+        if (ips.length > 0 || forceRefresh) {
           const updated = collectEnvironmentSignals({ win: window, nav: navigator, doc: document });
           updated.webrtcPublicIps = ips;
           sendSignals(updated);
@@ -1124,10 +1130,21 @@ function startContentInspector() {
     }
   }
 
-  chrome?.runtime?.onMessage?.addListener((msg) => {
+  chrome?.runtime?.onMessage?.addListener((msg, _sender, sendResponse) => {
     if (msg?.type === 'INSPECTOR_STATE_PUSH' && msg.payload?.snapshot) {
       badge.render(msg.payload.snapshot, msg.payload.settings || {});
+      return false;
     }
+    if (msg?.type === 'COLLECT_ENV_SIGNALS') {
+      detectWebRtcPublicIps({ timeoutMs: 1500 }).then((ips) => {
+        cachedWebrtcIps = ips;
+        const envSignals = collectEnvironmentSignals({ win: window, nav: navigator, doc: document });
+        envSignals.webrtcPublicIps = ips;
+        sendResponse?.({ ok: true, envSignals });
+      });
+      return true;
+    }
+    return false;
   });
 
   let lastHref = window.location.href;

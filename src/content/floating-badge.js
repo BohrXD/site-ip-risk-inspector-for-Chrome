@@ -335,8 +335,10 @@ export function mountFloatingBadge({
 
     const pos = vm.position;
     if (typeof pos?.x === 'number' && typeof pos?.y === 'number' && win) {
-      const clampedX = Math.max(8, Math.min((win.innerWidth || 1200) - 80, pos.x));
-      const clampedY = Math.max(8, Math.min((win.innerHeight || 800) - 44, pos.y));
+      const rightPad = isExpanded ? 336 : 80;
+      const bottomPad = isExpanded ? 280 : 44;
+      const clampedX = Math.max(8, Math.min((win.innerWidth || 1200) - rightPad, pos.x));
+      const clampedY = Math.max(8, Math.min((win.innerHeight || 800) - bottomPad, pos.y));
       host.style.left = `${clampedX}px`;
       host.style.top = `${clampedY}px`;
       host.style.right = 'auto';

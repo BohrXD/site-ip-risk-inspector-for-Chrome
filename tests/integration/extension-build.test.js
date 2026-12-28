@@ -234,3 +234,171 @@ test('bundled content-bundle.js runs as a self-contained IIFE and completes E2E 
   assert.ok(renderedText.includes('104.28.14.92'), `expected egress IP in HUD, got: ${renderedText}`);
   assert.ok(renderedText.includes('美国 · 圣何塞'), `expected Chinese location in HUD, got: ${renderedText}`);
 });
+
+test('bundled content-bundle.js clears stale WebRTC leak on REFRESH and answers COLLECT_ENV_SIGNALS', async () => {
+  const bundlePath = path.join(ROOT_DIR, 'extension/content/content-bundle.js');
+  const code = fs.readFileSync(bundlePath, 'utf8');
+
+  const coordinator = createInspectorCoordinator({
+    fetchFn: async (url) => {
+      if (url.includes('ipip.net')) {
+        return {
+          ok: true,
+          status: 200,
+          json: async () => ({
+            ret: 'ok',
+            data: { ip: '114.249.88.12', location: ['中国', '上海', '上海', '', '电信'] },
+          }),
+        };
+      }
+      if (url === 'https://1.1.1.1/cdn-cgi/trace') {
+        return {
+          ok: true,
+          status: 200,
+          text: async () => 'ip=104.28.14.92\nloc=US\ncolo=SJC\n',
+        };
+      }
+      if (url.includes('api.ipapi.is')) {
+        return {
+          ok: true,
+          status: 200,
+          json: async () => ({
+            ip: '104.28.14.92',
+            is_datacenter: true,
+            is_vpn: true,
+            asn: { asn: 13335, org: 'Cloudflare, Inc.', type: 'hosting' },
+            location: { country_code: 'US', country: 'United States', timezone: 'America/Los_Angeles' },
+          }),
+        };
+      }
+      throw new Error('offline');
+    },
+  });
+  await coordinator.init();
+
+  let simulateLeak = true;
+  class ToggleRtc {
+    createDataChannel() {}
+    async createOffer() { return {}; }
+    async setLocalDescription() {
+      queueMicrotask(() => {
+        if (simulateLeak) {
+          this.onicecandidate?.({
+            candidate: { candidate: 'candidate:1 1 udp 1 114.249.88.12 50000 typ srflx' },
+          });
+        }
+        this.onicecandidate?.({ candidate: null });
+      });
+    }
+    close() {}
+  }
+
+  const shadowRoots = [];
+  let messageListeners = [];
+  class MiniNode {
+    constructor(tag) {
+      this.tagName = tag;
+      this.children = [];
+      this.style = {};
+      this.dataset = {};
+      this.listeners = new Map();
+      this._text = '';
+      this.classList = { toggle() {}, add() {}, remove() {} };
+    }
+    set textContent(v) { this.children = []; this._text = String(v ?? ''); }
+    get textContent() { return this._text + this.children.map((c) => c.textContent).join(''); }
+    appendChild(c) { this.children.push(c); return c; }
+    append(...ns) { ns.forEach((n) => n && this.children.push(n)); }
+    replaceChildren(...ns) { this.children = []; this._text = ''; this.append(...ns); }
+    setAttribute() {}
+    addEventListener(t, fn) { this.listeners.set(t, fn); }
+    removeEventListener() {}
+    remove() {}
+    findAll(pred, acc = []) {
+      if (pred(this)) acc.push(this);
+      for (const c of this.children) if (c.findAll) c.findAll(pred, acc);
+      return acc;
+    }
+    attachShadow() {
+      const sr = new MiniNode('#shadow');
+      shadowRoots.push(sr);
+      return sr;
+    }
+  }
+
+  const fakeDoc = {
+    title: 'Test',
+    fullscreenElement: null,
+    documentElement: new MiniNode('HTML'),
+    body: new MiniNode('BODY'),
+    createElement: (t) => new MiniNode(t.toUpperCase()),
+    querySelector: () => null,
+    addEventListener() {},
+    removeEventListener() {},
+  };
+
+  const pendingOps = [];
+  const fakeWin = {
+    location: { href: 'https://github.com/' },
+    innerWidth: 1440,
+    innerHeight: 900,
+    outerWidth: 1440,
+    outerHeight: 900,
+    chrome: {
+      runtime: {
+        lastError: null,
+        onMessage: { addListener(fn) { messageListeners.push(fn); } },
+        sendMessage(msg, cb) {
+          if (msg.type === 'REPORT_ENV_SIGNALS') {
+            const p = coordinator.updateTabEnvSignals(7, msg.url, msg.envSignals).then((snapshot) => {
+              cb?.({ ok: true, snapshot, settings: coordinator.getSettings() });
+            });
+            pendingOps.push(p);
+          } else if (msg.type === 'REFRESH_TAB') {
+            const p = coordinator.inspectTab(7, msg.url, { forceRefresh: true }).then((snapshot) => {
+              cb?.({ ok: true, snapshot, settings: coordinator.getSettings() });
+            });
+            pendingOps.push(p);
+          }
+        },
+      },
+    },
+    addEventListener() {},
+    removeEventListener() {},
+  };
+  fakeWin.top = fakeWin;
+  fakeWin.window = fakeWin;
+
+  new vm.Script(code).runInNewContext({
+    window: fakeWin,
+    document: fakeDoc,
+    navigator: { userAgent: 'Chrome/131.0.0.0', webdriver: false, languages: ['en-US'], plugins: [{}] },
+    RTCPeerConnection: ToggleRtc,
+    chrome: fakeWin.chrome,
+    Intl, Symbol, Set, Map, URL, Promise, setTimeout, clearTimeout, queueMicrotask,
+  });
+
+  await new Promise((r) => setTimeout(r, 30));
+  await Promise.all(pendingOps);
+  const snapWithLeak = await coordinator.getTabSnapshot(7, 'https://github.com/');
+  assert.equal(snapWithLeak.risk.webrtcLeak, true);
+
+  // User fixes WebRTC leak -> clicks REFRESH inside floating badge
+  simulateLeak = false;
+  const refreshBtn = shadowRoots[0].findAll((n) => n.dataset?.action === 'refresh')[0];
+  refreshBtn.listeners.get('click')?.({ stopPropagation() {} });
+
+  await new Promise((r) => setTimeout(r, 30));
+  await Promise.all(pendingOps);
+  const snapFixed = await coordinator.getTabSnapshot(7, 'https://github.com/');
+  assert.equal(snapFixed.risk.webrtcLeak, false, 'stale WebRTC leak must be cleared after refresh');
+
+  // Verify COLLECT_ENV_SIGNALS handler for cold Service Worker wakeup
+  let collected = null;
+  for (const listener of messageListeners) {
+    listener({ type: 'COLLECT_ENV_SIGNALS' }, {}, (res) => { collected = res; });
+  }
+  await new Promise((r) => setTimeout(r, 30));
+  assert.equal(collected?.ok, true);
+  assert.ok(Array.isArray(collected?.envSignals?.webrtcPublicIps));
+});

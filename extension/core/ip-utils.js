@@ -192,11 +192,13 @@ export function maskIp(rawIp) {
   }
   const v6 = parseIpv6Hextets(ip);
   if (v6) {
-    const rawParts = ip.split(':').filter(Boolean);
-    if (rawParts.length >= 2) {
-      return `${rawParts[0]}:${rawParts[1]}:*:*`;
+    if (v6.slice(0, 7).every((x) => x === 0) && (v6[7] === 0 || v6[7] === 1)) {
+      return '*:*';
     }
-    return '*:*';
+    if (v6.slice(0, 5).every((x) => x === 0) && v6[5] === 0xffff) {
+      return `${v6[6] >> 8}.${v6[6] & 0xff}.*.*`;
+    }
+    return `${v6[0].toString(16)}:${v6[1].toString(16)}:*:*`;
   }
   return ip;
 }

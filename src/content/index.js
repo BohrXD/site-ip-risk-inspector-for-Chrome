@@ -54,7 +54,9 @@ function startContentInspector() {
 
   function runInspection(forceRefresh = false) {
     const syncSignals = collectEnvironmentSignals({ win: window, nav: navigator, doc: document });
-    if (Array.isArray(cachedWebrtcIps)) {
+    if (forceRefresh) {
+      syncSignals.webrtcPublicIps = [];
+    } else if (Array.isArray(cachedWebrtcIps)) {
       syncSignals.webrtcPublicIps = cachedWebrtcIps;
     }
 
@@ -76,11 +78,11 @@ function startContentInspector() {
       sendSignals(syncSignals);
     }
 
-    // Run non-blocking WebRTC public candidate check and enrich score if public IPs are found
+    // Run non-blocking WebRTC public candidate check and enrich/clear score
     if (cachedWebrtcIps === null) {
       detectWebRtcPublicIps({ timeoutMs: 1800 }).then((ips) => {
         cachedWebrtcIps = ips;
-        if (ips.length > 0) {
+        if (ips.length > 0 || forceRefresh) {
           const updated = collectEnvironmentSignals({ win: window, nav: navigator, doc: document });
           updated.webrtcPublicIps = ips;
           sendSignals(updated);
@@ -89,10 +91,21 @@ function startContentInspector() {
     }
   }
 
-  chrome?.runtime?.onMessage?.addListener((msg) => {
+  chrome?.runtime?.onMessage?.addListener((msg, _sender, sendResponse) => {
     if (msg?.type === 'INSPECTOR_STATE_PUSH' && msg.payload?.snapshot) {
       badge.render(msg.payload.snapshot, msg.payload.settings || {});
+      return false;
     }
+    if (msg?.type === 'COLLECT_ENV_SIGNALS') {
+      detectWebRtcPublicIps({ timeoutMs: 1500 }).then((ips) => {
+        cachedWebrtcIps = ips;
+        const envSignals = collectEnvironmentSignals({ win: window, nav: navigator, doc: document });
+        envSignals.webrtcPublicIps = ips;
+        sendResponse?.({ ok: true, envSignals });
+      });
+      return true;
+    }
+    return false;
   });
 
   let lastHref = window.location.href;

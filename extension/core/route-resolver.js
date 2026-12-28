@@ -90,14 +90,20 @@ export function resolveSiteEgress({
 
   // 2. P0: Same-origin /cdn-cgi/trace (when userOverride is auto)
   if (userOverride === 'auto' && sameOriginTrace?.ip && isPublicIp(sameOriginTrace.ip)) {
-    const matchesDirect = hasCn && sameOriginTrace.ip === cnExit.ip;
-    const isProxyChannel = isSplitEnvironment ? !matchesDirect : false;
+    const matchesDirectV4 = hasCn && sameOriginTrace.ip === cnExit.ip;
+    const matchesDirectV6 =
+      Boolean(ipv6Exit?.ip && sameOriginTrace.ip === ipv6Exit.ip) &&
+      (!isSplitEnvironment ||
+        (ipv6Exit.countryCode || '').toUpperCase() === (cnExit?.countryCode || 'CN').toUpperCase());
+    const matchesDirect = matchesDirectV4 || matchesDirectV6;
+    const effectiveSplit = isSplitEnvironment || (hasCn && !matchesDirect);
+    const isProxyChannel = effectiveSplit ? !matchesDirect : false;
     return {
       ip: sameOriginTrace.ip,
       mode: 'same_origin_trace',
       modeLabel: '同源实测',
       confidence: 'exact',
-      isSplitEnvironment: isSplitEnvironment || (hasCn && sameOriginTrace.ip !== cnExit.ip),
+      isSplitEnvironment: effectiveSplit,
       isProxyChannel,
       connectionInfo,
       reason: `通过目标站点自身域名边缘节点实测返回${sameOriginTrace.colo ? ` (节点 ${sameOriginTrace.colo})` : ''}`,

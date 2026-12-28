@@ -15,6 +15,7 @@ import { createRequestTracker } from '../core/request-tracker.js';
 import { evaluateSiteRisk } from '../core/risk-scorer.js';
 
 const STORAGE_SETTINGS_KEY = 'inspector_settings_v1';
+const SESSION_STATE_KEY = 'inspector_session_state_v1';
 const BASELINE_TTL_MS = 90_000;
 const CF_TRACE_TTL_MS = 90_000;
 const INTEL_TTL_MS = 10 * 60_000;
@@ -35,6 +36,7 @@ const CN_PROBE_HOSTS = new Set(
 export function createInspectorCoordinator({
   fetchFn = typeof fetch === 'function' ? fetch.bind(globalThis) : null,
   storage = null,
+  sessionStorage = null,
   nowFn = () => Date.now(),
   onBadgeUpdate = null,
   onSnapshotPush = null,
@@ -81,8 +83,63 @@ export function createInspectorCoordinator({
           // Keep defaults if storage read fails
         }
       }
+
+      if (sessionStorage && typeof sessionStorage.get === 'function') {
+        try {
+          const sData = await sessionStorage.get(SESSION_STATE_KEY);
+          const savedSession = sData?.[SESSION_STATE_KEY];
+          if (savedSession && typeof savedSession === 'object') {
+            if (typeof savedSession.cnProbeConnectionIp === 'string' && !cnProbeConnectionIp) {
+              cnProbeConnectionIp = savedSession.cnProbeConnectionIp;
+            }
+            if (savedSession.tabs && typeof savedSession.tabs === 'object') {
+              for (const [rawId, meta] of Object.entries(savedSession.tabs)) {
+                const numericId = Number(rawId);
+                if (!Number.isFinite(numericId) || !meta || typeof meta !== 'object') continue;
+                if (!tabStates.has(numericId)) {
+                  tabStates.set(numericId, {
+                    tabId: numericId,
+                    url: meta.url || '',
+                    hostname: meta.hostname || '',
+                    connectionIp: meta.connectionIp || '',
+                    isCloudflare: Boolean(meta.isCloudflare),
+                    envSignals: meta.envSignals || null,
+                    snapshot: null,
+                  });
+                }
+              }
+            }
+          }
+        } catch {
+          // Ignore session storage errors
+        }
+      }
     })();
     return initPromise;
+  }
+
+  async function persistSessionState() {
+    if (!sessionStorage || typeof sessionStorage.set !== 'function') return;
+    try {
+      const tabsObj = {};
+      for (const [id, st] of tabStates.entries()) {
+        tabsObj[id] = {
+          url: st.url,
+          hostname: st.hostname,
+          connectionIp: st.connectionIp,
+          isCloudflare: st.isCloudflare,
+          envSignals: st.envSignals,
+        };
+      }
+      await sessionStorage.set({
+        [SESSION_STATE_KEY]: {
+          cnProbeConnectionIp,
+          tabs: tabsObj,
+        },
+      });
+    } catch {
+      // Ignore session persistence errors
+    }
   }
 
   async function persistSettings() {
@@ -129,6 +186,7 @@ export function createInspectorCoordinator({
     if (tabId === -1) {
       if (CN_PROBE_HOSTS.has(hostname) && ip) {
         cnProbeConnectionIp = ip;
+        persistSessionState();
       }
       return;
     }
@@ -152,6 +210,7 @@ export function createInspectorCoordinator({
       state.hostname = hostname;
       if (ip) state.connectionIp = ip;
       if (isCf) state.isCloudflare = true;
+      persistSessionState();
     }
   }
 
@@ -171,13 +230,15 @@ export function createInspectorCoordinator({
           probeGlobalExit(fetchFn),
           probeIpv6Exit(fetchFn),
         ]);
-        baselineCache = {
+        const result = {
           fetchedAt: nowFn(),
           cnExit,
           globalExit,
           ipv6Exit,
         };
-        return baselineCache;
+        // Only cache for 90s if at least one public probe succeeded; prevent locking offline state!
+        baselineCache = cnExit || globalExit ? result : null;
+        return result;
       } finally {
         baselineInFlight = null;
       }
@@ -291,6 +352,7 @@ export function createInspectorCoordinator({
         ...(state.envSignals || {}),
         ...envSignals,
       };
+      await persistSessionState();
     }
 
     const baseline = await getBaselineExits({ forceRefresh });
@@ -407,10 +469,27 @@ export function createInspectorCoordinator({
     }
 
     const requestMetrics = requestTracker.getMetrics(hostname, nowFn());
+    const cnCountry = (baseline.cnExit?.countryCode || 'CN').toUpperCase();
+    const glCountry = (baseline.globalExit?.countryCode || '').toUpperCase();
+    const v6Country = (baseline.ipv6Exit?.countryCode || '').toUpperCase();
+
     const knownDirectIps = [
       baseline.cnExit?.ip,
-      !route.isSplitEnvironment ? baseline.ipv6Exit?.ip : null,
+      baseline.ipv6Exit?.ip && (!route.isSplitEnvironment || v6Country === cnCountry)
+        ? baseline.ipv6Exit.ip
+        : null,
     ].filter(Boolean);
+
+    const sameChannelIps = route.isProxyChannel
+      ? [
+          route.ip,
+          baseline.globalExit?.ip,
+          baseline.ipv6Exit?.ip &&
+          (!route.isSplitEnvironment || (v6Country && (v6Country === glCountry || v6Country !== cnCountry)))
+            ? baseline.ipv6Exit.ip
+            : null,
+        ].filter(Boolean)
+      : knownDirectIps;
 
     const risk = evaluateSiteRisk({
       intel,
@@ -418,6 +497,7 @@ export function createInspectorCoordinator({
       envSignals: state.envSignals,
       requestMetrics,
       knownDirectIps,
+      sameChannelIps,
     });
 
     const snapshot = {
@@ -530,11 +610,17 @@ export function createInspectorCoordinator({
 
   function removeTab(tabId) {
     tabStates.delete(tabId);
+    persistSessionState();
+  }
+
+  function hasTabEnvSignals(tabId) {
+    return Boolean(tabStates.get(tabId)?.envSignals);
   }
 
   return {
     init,
     getSettings,
+    hasTabEnvSignals,
     handleWebRequestEvent,
     inspectTab,
     updateTabEnvSignals,

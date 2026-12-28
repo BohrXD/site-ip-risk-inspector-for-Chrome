@@ -272,3 +272,80 @@ test('coordinator handles browser internal URLs, envSignal updates, domain overr
   assert.ok(pushed.length >= 2);
   assert.equal(DEFAULT_SETTINGS.showFloatingBadge, true);
 });
+
+test('coordinator does not lock all-null offline baseline probes for 90s and self-heals immediately on recovery', async () => {
+  let online = false;
+  let now = 500_000;
+  const mockNet = createMockNetwork();
+
+  const coordinator = createInspectorCoordinator({
+    fetchFn: async (url) => {
+      if (!online) throw new Error('ERR_INTERNET_DISCONNECTED');
+      return mockNet.fetchFn(url);
+    },
+    storage: createMemoryStorage(),
+    nowFn: () => now,
+  });
+  await coordinator.init();
+
+  const offlineSnap = await coordinator.inspectTab(31, 'https://github.com/');
+  assert.equal(offlineSnap.route.mode, 'unavailable');
+
+  // Network comes back 2 seconds later (well within 90s normal TTL)
+  online = true;
+  now += 2_000;
+  const healedSnap = await coordinator.inspectTab(32, 'https://github.com/');
+  assert.equal(healedSnap.egressIp, '104.28.14.92');
+});
+
+test('coordinator persists and restores tab states & cnProbeConnectionIp across MV3 Service Worker suspension via sessionStorage', async () => {
+  const { fetchFn } = createMockNetwork();
+  const localStore = createMemoryStorage();
+  const sessionStore = createMemoryStorage();
+  let now = 600_000;
+
+  const coordinatorA = createInspectorCoordinator({
+    fetchFn,
+    storage: localStore,
+    sessionStorage: sessionStore,
+    nowFn: () => now,
+  });
+  await coordinatorA.init();
+
+  coordinatorA.handleWebRequestEvent({
+    tabId: -1,
+    url: 'https://myip.ipip.net/json',
+    type: 'xmlhttprequest',
+    ip: '127.0.0.1',
+    statusCode: 200,
+  });
+  coordinatorA.handleWebRequestEvent({
+    tabId: 5,
+    url: 'https://chatgpt.com/',
+    type: 'main_frame',
+    ip: '172.64.155.209',
+    statusCode: 200,
+    responseHeaders: [{ name: 'cf-ray', value: '8f9a-NRT' }],
+  });
+  await coordinatorA.updateTabEnvSignals(5, 'https://chatgpt.com/', {
+    webdriver: false,
+    browserTimezone: 'Asia/Shanghai',
+    webrtcPublicIps: ['114.249.88.12'],
+  });
+
+  // Simulate MV3 Service Worker suspension after 35s and cold wake-up in a brand-new instance
+  now += 35_000;
+  const coordinatorB = createInspectorCoordinator({
+    fetchFn,
+    storage: localStore,
+    sessionStorage: sessionStore,
+    nowFn: () => now,
+  });
+  await coordinatorB.init();
+
+  const wokenSnap = await coordinatorB.inspectTab(5, 'https://chatgpt.com/', { forceRefresh: true });
+  assert.equal(wokenSnap.route.mode, 'same_origin_trace');
+  assert.equal(wokenSnap.egressIp, '45.32.18.99');
+  assert.equal(wokenSnap.risk.webrtcLeak, true);
+  assert.deepEqual(wokenSnap.risk.leakedIps, ['114.249.88.12']);
+});
