@@ -8,18 +8,18 @@
 
 本项目已完成构建打包，提供**直接加载目录**与 **ZIP 发行包**两种方式：
 
-### 方式 1：Chrome / Edge 开发者模式直接加载（推荐）
-1. 在 Chrome 地址栏输入 `chrome://extensions/`（Edge 输入 `edge://extensions/`）并回车。
-2. 打开右上角的 **「开发者模式」** 开关。
-3. 点击左上角 **「加载已解压的扩展程序」**。
-4. 选择本项目下的 **`extension`** 文件夹：
-   `C:\Users\VMUser\.gemini\antigravity\scratch\site-ip-risk-inspector\extension`
-5. 加载完成后，打开或刷新任意 `http://` / `https://` 网页：
+### 方式 1：下载安装包或克隆仓库后直接加载（推荐）
+1. 下载本仓库 [`release/site-ip-risk-inspector-v1.0.0.zip`](./release/site-ip-risk-inspector-v1.0.0.zip) 并解压（或执行 `git clone https://github.com/BohrXD/site-ip-risk-inspector-for-Chrome.git`）。
+2. 在 Chrome 地址栏输入 `chrome://extensions/`（Edge 输入 `edge://extensions/`）并回车。
+3. 打开右上角的 **「开发者模式」** 开关。
+4. 点击左上角 **「加载已解压的扩展程序」**。
+5. 若使用 ZIP 安装包，直接选择解压后的文件夹；若克隆源码仓库，选择仓库下的 **`extension`** 文件夹。
+6. 加载完成后，打开或刷新任意 `http://` / `https://` 网页：
    - **网页右下角**将自动浮现毛玻璃状态胶囊（显示国旗、出口 IP、归属地与 `机 / 批 / 代` 三维风险简标，点击可展开详情，按住可拖拽位置）；
    - **浏览器右上角扩展图标**将自动显示当前出口国家/地区代码（如 `CN`、`US`、`JP`、`SG`）及风险状态颜色，点击图标可打开深度诊断仪表盘。
 
-### 方式 2：ZIP 发行包分发
-- 已打包好的发行文件位于：`release/site-ip-risk-inspector-v1.0.0.zip`，解压后按上述步骤加载即可。
+### 方式 2：ZIP 安装包位置
+- 仓库内置打包好的发行安装包：[`release/site-ip-risk-inspector-v1.0.0.zip`](./release/site-ip-risk-inspector-v1.0.0.zip)。
 
 ---
 
