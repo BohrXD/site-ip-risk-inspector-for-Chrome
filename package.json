@@ -1,0 +1,11 @@
+{
+  "name": "site-ip-risk-inspector",
+  "version": "1.0.0",
+  "description": "自动显示当前访问网站检测到的客户端出口 IP、归属地及 Robot/批量请求/代理三维风险识别度的 Chrome MV3 插件",
+  "type": "module",
+  "private": true,
+  "scripts": {
+    "test": "node --test",
+    "build": "node scripts/build.mjs"
+  }
+}
