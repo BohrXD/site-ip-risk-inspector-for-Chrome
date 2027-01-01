@@ -8,7 +8,7 @@ LicenseRef-site-ip-risk-inspector-for-Chrome-MITNC-NC-ND-1.0
 1. Scope
 
 The site-ip-risk-inspector-for-Chrome copyright holders grant the rights below only in the original
-Engineering Workflow for Codex material they have authority to license
+site-ip-risk-inspector-for-Chrome material they have authority to license
 under these terms ("site-ip-risk-inspector-for-Chrome"). This includes first-party code, documentation
 and setup material in this release. Third-party components, notices and
 other material under separate terms remain governed by their own terms.
